@@ -1,0 +1,432 @@
+Q1- shop --
+import React from "react";
+import { useDispatch, useSelector } from "react-redux";
+import type { RootState, AppDispatch,} from "../redux/store";
+import {addToCart, removeFromCart, clearCart} from "../redux/cartSlice";
+import {decreaseStock, increaseStock} from "../redux/productSlice";
+import {login, logout} from "../redux/userSlice";
+
+
+export default function Shop(){
+
+  const dispatch = useDispatch<AppDispatch>();
+
+  const user  = useSelector((state:RootState)=>state.user.user);
+  const handleUser = ()=>{
+    if(user.isLoggedIn){
+      dispatch(logout());
+    }
+    else{
+      dispatch(login("Sakshi"));
+    }
+  }
+
+  const products = useSelector((state:RootState)=> state.products.products);
+  const handleAddToCart = (product: typeof products[number])=>{
+    dispatch(addToCart(product));
+    dispatch(decreaseStock(product.id));
+
+  }
+
+  const cart = useSelector((state:RootState)=> state.cart.CartItems);
+  const totalPrice = useSelector((state:RootState)=> state.cart.totalPrice);
+  const handleRemoveFromCart = (id:number)=>{
+    dispatch(removeFromCart(id));
+    dispatch(increaseStock(id));
+  }
+
+  const handleClearCart = ()=>{
+    cart.forEach((item) => {
+    for (let i = 0; i < item.quantity; i++) {
+      dispatch(increaseStock(item.id));
+    }});
+    
+    dispatch(clearCart());
+  }
+
+  return(
+    <div>
+      <h1>Mini E-commerce</h1>
+
+      <section>
+        <h2>User</h2>
+        <p>Name:{user.isLoggedIn ? user.name : "Guest"}</p>
+        <button onClick={handleUser}>{user.isLoggedIn ? "Logut": "Login"}</button>
+      </section>
+
+      <hr/>
+
+      <section>
+        <h2>Products</h2>
+        {products.map((product) => (
+          <div key = {product.id}>
+            <h3>{product.title}</h3>
+            <p>Price{product.price}</p>
+              <p>Stock:{product.stock}</p>
+              <button disabled={product.stock === 0} onClick={()=> handleAddToCart(product)}>Add to cart</button>
+          </div>
+        )
+        )}
+      </section>
+
+      <hr/>
+      <section>
+        <h2>Cart</h2>
+                {cart.length ===0 ? (<p>Cart Empty</p>) : (
+                  cart.map((item)=>(
+                    <div key={item.id}>
+                      <p>{item.title}{" — "} Qty:{item.quantity}</p>
+                      <button onClick={() => handleRemoveFromCart(item.id)}>Remove</button>
+                    </div>
+                  ))
+                )}
+
+      </section>
+      
+        <h3>  Total:₹{totalPrice}</h3>
+        <button onClick={handleClearCart}>Clear Cart</button>
+    </div>
+  )
+
+}
+cart -->
+import { createSlice } from "@reduxjs/toolkit";
+import type { PayloadAction } from "@reduxjs/toolkit";
+import type { Product } from "./productSlice";
+
+type CartItem = Product & {
+        quantity:number;
+    }
+
+
+type CartState ={
+    CartItems : CartItem[];
+    totalPrice: number;
+}
+
+const initialState: CartState ={
+  CartItems: [],
+  totalPrice: 0,
+};
+
+const cartSlice = createSlice({
+    name:"cart",
+    initialState,
+    reducers:{
+        addToCart:(state,action:PayloadAction<Product>)=>{
+            const exist = state.CartItems.find((p)=>p.id === action.payload.id)
+            if(exist){
+                exist.quantity++;
+            }
+            else{
+                state.CartItems.push({
+                    ...action.payload,
+                    quantity:1
+                })
+            }
+            state.totalPrice+=action.payload.price;
+        },
+       removeFromCart:(state,action:PayloadAction<number>)=>{
+            const item = state.CartItems.find((i)=> i.id === action.payload);
+            item.quantity--;
+            state.totalPrice -= item.price;
+            if(item.quantity <= 0){
+                state.CartItems =state.CartItems.filter((i)=> i.id !== action.payload);
+            }
+        },
+       deleteItem:(state,action:PayloadAction<number>)=>{
+         const item =state.CartItems.find((i) =>i.id ===action.payload);
+
+         if (!item)
+          return;
+
+        state.totalPrice -=item.price *item.quantity;
+        state.CartItems =state.CartItems.filter((i) => i.id !== action.payload);
+       },
+       clearCart:(state) => {
+          state.CartItems =  [];
+          state.totalPrice = 0;
+        }, 
+    }
+})
+
+
+export const {addToCart,removeFromCart,deleteItem,clearCart} = cartSlice.actions;
+export default cartSlice.reducer;
+
+store -->
+import {configureStore} from "@reduxjs/toolkit";
+import productReducer from "./ProductSlice.tsx";
+import cartReducer from "./CartSlice.tsx";
+import userReducer from "./userSlice";
+
+export const store =
+  configureStore({
+    reducer: {
+      products:productReducer,
+      cart:cartReducer,
+      user:userReducer,
+    },
+  });
+export type RootState =ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;
+
+
+
+
+
+Q2 - home 
+import { useEffect, useState } from "react";
+import socket from "../socket";
+
+export default function Home(){
+    const [users,setUsers] = useState<number>(0);
+    const [message,setMessage] = useState<string>("");
+    
+    useEffect(()=>{
+        socket.on("userCount",(count:number)=>{
+            setUsers(count);
+        });
+
+        socket.on("welcome",(msg:string)=>{
+            setMessage(msg);
+        });
+
+        return ()=>{
+            socket.off("Userscount");
+            socket.off("welcome");
+        };
+    },[]);
+    
+    return(
+        <div>
+            <h1>Home Page</h1>
+            <h2>Connected Users: {users}</h2>
+            <h3>{message}</h3>
+            <h3>Your Socket ID:</h3><p>{socket.id}</p>
+        </div>
+    )
+}
+
+server - 
+import express from "express";
+import http from "http";
+import { Server } from "socket.io";
+import cors from "cors";
+const app = express();
+const server = http.createServer(app);
+
+app.use(cors());
+const io = new Server(server,{
+    cors:{
+        origin:"*",
+    },
+});
+
+let users = 0;
+
+io.on("connection",(socket)=>{
+    console.log("User connected",socket.id);
+    users++;
+
+    io.emit("userCount",users);
+    io.emit("Welcome",`User joined: ${socket.id}`);
+
+    socket.on("disconnect",()=>{
+        users--;
+        io.emit("userCount",users);
+    });
+});
+
+app.listen(5000, () => {
+  console.log("Server running on port 5000");
+})
+
+
+
+
+
+
+Q3 - 
+import {
+  createAsyncThunk,
+  createSlice,
+} from "@reduxjs/toolkit";
+import axios from "axios";
+
+interface Product {
+  _id: string;
+  title: string;
+  price: number;
+  category: string;
+}
+
+interface ProductState {
+  pages: Record<number, Product[]>;
+  currentPage: number;
+  totalPages: number;
+  filteredProducts: Product[];
+}
+
+const initialState: ProductState = {
+  pages: {},
+  currentPage: 1,
+  totalPages: 1,
+  filteredProducts: [],
+};
+
+import { useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+
+
+import {
+  fetchProducts,
+  fetchByCategory,
+  setCurrentPage,
+} from "../features/productSlice";
+
+import { RootState } from "../app/store";
+
+export default function ProductList() {
+  const dispatch = useDispatch<any>();
+
+  const {
+    pages,
+    currentPage,
+    totalPages,
+    filteredProducts,
+  } = useSelector(
+    (state: RootState) => state.products
+  );
+
+  useEffect(() => {
+    dispatch(fetchProducts(1));
+  }, []);
+
+
+
+
+
+import { configureStore } from "@reduxjs/toolkit";
+import productReducer from "../features/productSlice";
+
+export const store = configureStore({
+  reducer: {
+    products: productReducer,
+  },
+});
+
+export type RootState = ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;
+
+
+
+
+
+Q4 - graph
+
+import { users } from "./users.js";
+import { queries } from "./queries.js";
+
+export const resolvers = {
+
+  Query: {
+
+    // Task 2
+    users: () => users,
+
+    // Task 3
+    user: (_, { id }) => users.find(u => u.id === id),
+
+    // Task 4
+    queries: () => queries,
+
+    // Task 5
+    usersByCity: (_, { city }) =>
+      users.filter(u => u.city.toLowerCase() === city.toLowerCase()),
+
+    // Task 13
+    totalUsers: () => users.length,
+
+    // Task 14
+    totalQueries: () => queries.length,
+
+    // Task 15
+    searchUser: (_, { name }) =>
+      users.filter(u =>
+        u.name.toLowerCase().includes(name.toLowerCase())
+      ),
+
+    // Task 16
+    usersWithQueryCount: () =>
+      users.map(user => ({
+        name: user.name,
+        totalQueries: queries.filter(q => q.userId === user.id).length
+      })),
+  },
+
+  User: {
+
+    // Task 6 (Nested Resolver)
+    queries: (parent) =>
+      queries.filter(q => q.userId === parent.id)
+  },
+
+  Mutation: {
+
+    // Task 7
+    addUser: (_, { name, email, city }) => {
+      const newUser = {
+        id: users.length + 1,
+        name,
+        email,
+        city
+      };
+      users.push(newUser);
+      return newUser;
+    },
+
+    // Task 8
+    addQuery: (_, { userId, title }) => {
+      const newQuery = {
+        id: queries.length + 1,
+        userId,
+        title
+      };
+      queries.push(newQuery);
+      return newQuery;
+    },
+
+    // Task 9
+    updateUserCity: (_, { id, city }) => {
+      const user = users.find(u => u.id === id);
+      if (!user) throw new Error("User not found");
+      user.city = city;
+      return user;
+    },
+
+    // Task 10
+    updateUserEmail: (_, { id, email }) => {
+      const user = users.find(u => u.id === id);
+      if (!user) throw new Error("User not found");
+      user.email = email;
+      return user;
+    },
+
+    // Task 11
+    deleteUser: (_, { id }) => {
+      const index = users.findIndex(u => u.id === id);
+      if (index === -1) throw new Error("User not found");
+      users.splice(index, 1);
+      return "User deleted";
+    },
+
+    // Task 12
+    deleteQuery: (_, { id }) => {
+      const index = queries.findIndex(q => q.id === id);
+      if (index === -1) throw new Error("Query not found");
+      queries.splice(index, 1);
+      return "Query deleted";
+    }
+  }
+};
